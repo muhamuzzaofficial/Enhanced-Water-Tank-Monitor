@@ -17,9 +17,11 @@ let telemetry = {
   freshPercent: 0.0,
   freshCm: 0.0,
   freshSensorOk: false,
+  freshLastUpdated: null,
   saltPercent: 0.0,
   saltCm: 0.0,
   saltSensorOk: false,
+  saltLastUpdated: null,
   batteryVoltage: 0.0,
   batteryPercent: 0,
   bootCount: 0
@@ -47,13 +49,23 @@ app.post('/api/telemetry', (req, res) => {
   if (!isHeartbeat) {
     telemetry.tankOnline = true;
     telemetry.tankLastSeen = now.toISOString();
+
+    const fCm = Number(freshCm) || 0.0;
+    const sCm = Number(saltCm) || 0.0;
+
     telemetry.freshPercent = Number(freshPercent) || 0.0;
-    telemetry.freshCm = Number(freshCm) || 0.0;
-    telemetry.freshSensorOk = (telemetry.freshCm > 15.0 && telemetry.freshCm < 450.0);
+    telemetry.freshCm = fCm;
+    telemetry.freshSensorOk = (fCm > 15.0 && fCm < 450.0);
+    if (telemetry.freshSensorOk) {
+      telemetry.freshLastUpdated = now.toISOString();
+    }
 
     telemetry.saltPercent = Number(saltPercent) || 0.0;
-    telemetry.saltCm = Number(saltCm) || 0.0;
-    telemetry.saltSensorOk = (telemetry.saltCm > 15.0 && telemetry.saltCm < 450.0);
+    telemetry.saltCm = sCm;
+    telemetry.saltSensorOk = (sCm > 15.0 && sCm < 450.0);
+    if (telemetry.saltSensorOk) {
+      telemetry.saltLastUpdated = now.toISOString();
+    }
 
     telemetry.batteryVoltage = Number(batteryVoltage) || 0.0;
     telemetry.bootCount = Number(bootCount) || 0;
@@ -123,20 +135,51 @@ app.get('/', (req, res) => {
         radial-gradient(circle at 15% 15%, rgba(2, 132, 199, 0.08) 0%, transparent 40%),
         radial-gradient(circle at 85% 85%, rgba(13, 148, 136, 0.08) 0%, transparent 40%);
     }
-    .wrapper { width: 100%; max-width: 820px; }
+    .wrapper { width: 100%; max-width: 860px; }
     
     header {
-      display: flex;
-      justify-content: space-between;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
       align-items: center;
+      gap: 16px;
       margin-bottom: 24px;
       padding-bottom: 16px;
       border-bottom: 1px solid var(--card-border);
     }
-    .brand h1 { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.5px; }
-    .brand p { font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; }
-    .top-badge {
+    .brand h1 { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.5px; }
+    .brand p { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
+
+    /* Centered Live Clock */
+    .center-clock {
+      text-align: center;
+      background: rgba(255, 255, 255, 0.03);
+      padding: 8px 18px;
+      border-radius: 12px;
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(8px);
+    }
+    .clock-time {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #38bdf8;
+      letter-spacing: 0.5px;
+    }
+    .clock-date {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      margin-top: 2px;
+    }
+
+    .top-badge-container {
       display: flex;
+      justify-content: flex-end;
+    }
+    .top-badge {
+      display: inline-flex;
       align-items: center;
       gap: 8px;
       padding: 6px 14px;
@@ -207,7 +250,7 @@ app.get('/', (req, res) => {
     /* Tank Display Grid */
     .tanks-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
       gap: 20px;
       margin-bottom: 24px;
     }
@@ -220,7 +263,7 @@ app.get('/', (req, res) => {
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
     }
     .tank-header {
       display: flex;
@@ -288,10 +331,10 @@ app.get('/', (req, res) => {
       flex: 1;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
     .pct-val {
-      font-size: 2.8rem;
+      font-size: 2.7rem;
       font-weight: 800;
       line-height: 1;
       font-feature-settings: "tnum";
@@ -299,13 +342,39 @@ app.get('/', (req, res) => {
     .stat-row {
       display: flex;
       justify-content: space-between;
-      padding: 6px 0;
+      padding: 5px 0;
       border-bottom: 1px solid rgba(255, 255, 255, 0.05);
       font-size: 0.8rem;
     }
     .stat-row:last-child { border-bottom: none; }
     .stat-lbl { color: var(--text-muted); }
     .stat-num { font-family: 'JetBrains Mono', monospace; font-weight: 600; }
+
+    /* Individual Tank Timestamp Footer */
+    .tank-update-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: rgba(255, 255, 255, 0.02);
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+    .tank-update-bar svg {
+      width: 14px;
+      height: 14px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      flex-shrink: 0;
+    }
+    .update-time-highlight {
+      color: #cbd5e1;
+      font-family: 'JetBrains Mono', monospace;
+      font-weight: 600;
+    }
 
     footer {
       text-align: center;
@@ -319,18 +388,38 @@ app.get('/', (req, res) => {
       flex-wrap: wrap;
       gap: 10px;
     }
+
+    @media (max-width: 768px) {
+      header {
+        grid-template-columns: 1fr;
+        text-align: center;
+        gap: 12px;
+      }
+      .brand { order: 1; }
+      .center-clock { order: 2; width: 100%; }
+      .top-badge-container { order: 3; justify-content: center; }
+    }
   </style>
 </head>
 <body>
   <div class="wrapper">
     <header>
       <div class="brand">
-        <h1>Rooftop Dual-Tank Monitor</h1>
-        <p>Live Node Telemetry & Diagnostic Interface</p>
+        <h1>Dual-Tank Monitor</h1>
+        <p>Overhead HydroTelemetry Dashboard</p>
       </div>
-      <div class="top-badge">
-        <span class="led" id="master-led"></span>
-        <span id="sync-timer">SYNCING...</span>
+
+      <!-- Live Date and Time on Top in Middle -->
+      <div class="center-clock">
+        <div class="clock-time" id="live-time">--:--:-- --</div>
+        <div class="clock-date" id="live-date">FETCHING DATE...</div>
+      </div>
+
+      <div class="top-badge-container">
+        <div class="top-badge">
+          <span class="led" id="master-led"></span>
+          <span id="sync-timer">SYNCING...</span>
+        </div>
       </div>
     </header>
 
@@ -402,6 +491,7 @@ app.get('/', (req, res) => {
           </div>
           <span class="tank-status-pill" id="fresh-pill" style="background: rgba(2,132,199,0.15); color: #38bdf8;">CALCULATING</span>
         </div>
+
         <div class="tank-assembly">
           <div class="reservoir-outer">
             <div class="scale-mark scale-75"></div>
@@ -412,7 +502,7 @@ app.get('/', (req, res) => {
           <div class="tank-metrics">
             <div class="pct-val" id="fresh-pct" style="color: #38bdf8;">--%</div>
             <div class="stat-row">
-              <span class="stat-lbl">Sensor Head Distance</span>
+              <span class="stat-lbl">Sensor Clearance</span>
               <span class="stat-num" id="fresh-cm-txt">-- cm</span>
             </div>
             <div class="stat-row">
@@ -420,6 +510,12 @@ app.get('/', (req, res) => {
               <span class="stat-num" id="fresh-state">Tracking</span>
             </div>
           </div>
+        </div>
+
+        <!-- Individual Timestamp Bar for Fresh Tank -->
+        <div class="tank-update-bar">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Updated: <span class="update-time-highlight" id="fresh-timestamp">Awaiting telemetry...</span></span>
         </div>
       </div>
 
@@ -432,6 +528,7 @@ app.get('/', (req, res) => {
           </div>
           <span class="tank-status-pill" id="salt-pill" style="background: rgba(13,148,136,0.15); color: #2dd4bf;">CALCULATING</span>
         </div>
+
         <div class="tank-assembly">
           <div class="reservoir-outer">
             <div class="scale-mark scale-75"></div>
@@ -442,7 +539,7 @@ app.get('/', (req, res) => {
           <div class="tank-metrics">
             <div class="pct-val" id="salt-pct" style="color: #2dd4bf;">--%</div>
             <div class="stat-row">
-              <span class="stat-lbl">Sensor Head Distance</span>
+              <span class="stat-lbl">Sensor Clearance</span>
               <span class="stat-num" id="salt-cm-txt">-- cm</span>
             </div>
             <div class="stat-row">
@@ -450,6 +547,12 @@ app.get('/', (req, res) => {
               <span class="stat-num" id="salt-state">Tracking</span>
             </div>
           </div>
+        </div>
+
+        <!-- Individual Timestamp Bar for Salt Tank -->
+        <div class="tank-update-bar">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Updated: <span class="update-time-highlight" id="salt-timestamp">Awaiting telemetry...</span></span>
         </div>
       </div>
     </div>
@@ -461,12 +564,53 @@ app.get('/', (req, res) => {
   </div>
 
   <script>
+    // 1. Live Real-Time Clock on Top Center
+    function updateLiveClock() {
+      const now = new Date();
+
+      // Format Time: HH:MM:SS AM/PM
+      let hours = now.getHours();
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+      const seconds = String(now.getSeconds()).padStart(2, '0');
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12 || 12;
+      const formattedTime = hours + ':' + minutes + ':' + seconds + ' ' + ampm;
+
+      // Format Date: Day, DD Mon YYYY
+      const options = { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' };
+      const formattedDate = now.toLocaleDateString('en-IN', options);
+
+      document.getElementById('live-time').innerText = formattedTime;
+      document.getElementById('live-date').innerText = formattedDate;
+    }
+    setInterval(updateLiveClock, 1000);
+    updateLiveClock();
+
+    // Helper: Format ISO timestamp to readable date/time + relative seconds
+    function formatTankTimestamp(isoString) {
+      if (!isoString) return 'Awaiting telemetry...';
+      const date = new Date(isoString);
+      const diffSec = Math.floor((new Date() - date) / 1000);
+
+      const dStr = date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      let hours = date.getHours();
+      const min = String(date.getMinutes()).padStart(2, '0');
+      const sec = String(date.getSeconds()).padStart(2, '0');
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12 || 12;
+      const tStr = hours + ':' + min + ':' + sec + ' ' + ampm;
+
+      let relative = diffSec < 60 ? (diffSec + 's ago') : (Math.floor(diffSec / 60) + 'm ago');
+      return dStr + ' ' + tStr + ' (' + relative + ')';
+    }
+
+    // 2. Fetch Telemetry and Refresh UI
     async function updateDashboard() {
       try {
         const res = await fetch('/api/data');
         const d = await res.json();
 
-        // 1. Indoor ESP32 Downstairs
+        // Downstairs Indoor ESP32
         const inLed = document.getElementById('indoor-led');
         const inTxt = document.getElementById('indoor-status');
         if (d.indoorOnline) {
@@ -479,7 +623,7 @@ app.get('/', (req, res) => {
           inTxt.style.color = 'var(--offline)';
         }
 
-        // 2. Rooftop Transmitter ESP32
+        // Rooftop Transmitter ESP32
         const tankLed = document.getElementById('tank-led');
         const tankTxt = document.getElementById('tank-status');
         const tankSub = document.getElementById('tank-sub');
@@ -495,7 +639,7 @@ app.get('/', (req, res) => {
           tankSub.innerText = 'Check Rooftop Power';
         }
 
-        // 3. Fresh Water Sensor JSN-SR04T #1
+        // Fresh Water Sensor JSN-SR04T #1
         const fSLed = document.getElementById('fresh-sensor-led');
         const fSTxt = document.getElementById('fresh-sensor-status');
         const fSSub = document.getElementById('fresh-sensor-sub');
@@ -511,7 +655,7 @@ app.get('/', (req, res) => {
           fSSub.innerText = 'Check Probe Wiring';
         }
 
-        // 4. Salt Water Sensor JSN-SR04T #2
+        // Salt Water Sensor JSN-SR04T #2
         const sSLed = document.getElementById('salt-sensor-led');
         const sSTxt = document.getElementById('salt-sensor-status');
         const sSSub = document.getElementById('salt-sensor-sub');
@@ -527,20 +671,22 @@ app.get('/', (req, res) => {
           sSSub.innerText = 'Check Probe Wiring';
         }
 
-        // Fresh Tank Visual Fill
+        // Fresh Tank Visual Fill & Individual Timestamp
         document.getElementById('fresh-pct').innerText = d.freshPercent.toFixed(1) + '%';
         document.getElementById('fresh-fill').style.height = d.freshPercent + '%';
         document.getElementById('fresh-cm-txt').innerText = d.freshCm.toFixed(1) + ' cm';
-        
+        document.getElementById('fresh-timestamp').innerText = formatTankTimestamp(d.freshLastUpdated);
+
         const fPill = document.getElementById('fresh-pill');
         if (d.freshPercent > 85) { fPill.innerText = 'NEAR CAPACITY'; fPill.style.color = '#38bdf8'; }
         else if (d.freshPercent < 25) { fPill.innerText = 'CRITICAL LOW'; fPill.style.color = '#f87171'; }
         else { fPill.innerText = 'NORMAL'; fPill.style.color = '#38bdf8'; }
 
-        // Salt Tank Visual Fill
+        // Salt Tank Visual Fill & Individual Timestamp
         document.getElementById('salt-pct').innerText = d.saltPercent.toFixed(1) + '%';
         document.getElementById('salt-fill').style.height = d.saltPercent + '%';
         document.getElementById('salt-cm-txt').innerText = d.saltCm.toFixed(1) + ' cm';
+        document.getElementById('salt-timestamp').innerText = formatTankTimestamp(d.saltLastUpdated);
 
         const sPill = document.getElementById('salt-pill');
         if (d.saltPercent > 85) { sPill.innerText = 'NEAR CAPACITY'; sPill.style.color = '#2dd4bf'; }
