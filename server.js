@@ -8,10 +8,23 @@ const API_SECRET = process.env.API_SECRET || "MyTankSecret2026";
 app.use(cors());
 app.use(express.json());
 
+function getWifiQualityFromRssi(rssi) {
+  if (typeof rssi !== 'number' || Number.isNaN(rssi) || rssi === 0) {
+    return 'N/A';
+  }
+  if (rssi >= -50) return 'Excellent';
+  if (rssi >= -65) return 'Good';
+  if (rssi >= -75) return 'Fair / Usable';
+  if (rssi >= -85) return 'Weak / Poor';
+  return 'Very Weak / Unstable';
+}
+
 // Comprehensive Diagnostic & Telemetry State
 let telemetry = {
   indoorOnline: false,
   indoorLastSeen: null,
+  wifiRssi: null,
+  wifiQuality: 'N/A',
   tankOnline: false,
   tankLastSeen: null,
   freshPercent: 0.0,
@@ -38,12 +51,26 @@ app.post('/api/telemetry', (req, res) => {
     freshPercent, freshCm,
     saltPercent, saltCm,
     batteryVoltage, bootCount,
+    rssi, wifiRssi, wifiQuality,
     isHeartbeat
   } = req.body;
 
   const now = new Date();
   telemetry.indoorOnline = true;
   telemetry.indoorLastSeen = now.toISOString();
+
+  const rawRssi = (wifiRssi !== undefined && wifiRssi !== null)
+    ? Number(wifiRssi)
+    : (rssi !== undefined && rssi !== null)
+      ? Number(rssi)
+      : null;
+
+  if (rawRssi !== null && !Number.isNaN(rawRssi) && rawRssi !== 0) {
+    telemetry.wifiRssi = Math.round(rawRssi);
+    telemetry.wifiQuality = (typeof wifiQuality === 'string' && wifiQuality.trim().length > 0)
+      ? wifiQuality.trim()
+      : getWifiQualityFromRssi(telemetry.wifiRssi);
+  }
 
   // If payload contains actual tank telemetry
   if (!isHeartbeat) {
@@ -55,14 +82,14 @@ app.post('/api/telemetry', (req, res) => {
 
     telemetry.freshPercent = Number(freshPercent) || 0.0;
     telemetry.freshCm = fCm;
-    telemetry.freshSensorOk = (fCm > 15.0 && fCm < 450.0);
+    telemetry.freshSensorOk = (fCm > 2.0 && fCm < 450.0);
     if (telemetry.freshSensorOk) {
       telemetry.freshLastUpdated = now.toISOString();
     }
 
     telemetry.saltPercent = Number(saltPercent) || 0.0;
     telemetry.saltCm = sCm;
-    telemetry.saltSensorOk = (sCm > 15.0 && sCm < 450.0);
+    telemetry.saltSensorOk = (sCm > 2.0 && sCm < 450.0);
     if (telemetry.saltSensorOk) {
       telemetry.saltLastUpdated = now.toISOString();
     }
@@ -81,7 +108,7 @@ app.post('/api/telemetry', (req, res) => {
 // JSON polling endpoint
 app.get('/api/data', (req, res) => {
   const now = new Date();
-  
+
   // Dynamic online/offline evaluation
   if (telemetry.indoorLastSeen) {
     const indoorDiffSec = (now - new Date(telemetry.indoorLastSeen)) / 1000;
@@ -131,12 +158,12 @@ app.get('/', (req, res) => {
       display: flex;
       flex-direction: column;
       align-items: center;
-      background-image: 
+      background-image:
         radial-gradient(circle at 15% 15%, rgba(2, 132, 199, 0.08) 0%, transparent 40%),
         radial-gradient(circle at 85% 85%, rgba(13, 148, 136, 0.08) 0%, transparent 40%);
     }
     .wrapper { width: 100%; max-width: 860px; }
-    
+
     header {
       display: grid;
       grid-template-columns: 1fr auto 1fr;
@@ -246,6 +273,12 @@ app.get('/', (req, res) => {
       font-size: 0.72rem;
       color: var(--text-muted);
     }
+    .diag-wifi {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.72rem;
+      color: #94a3b8;
+      font-weight: 600;
+    }
 
     /* Tank Display Grid */
     .tanks-grid {
@@ -315,7 +348,6 @@ app.get('/', (req, res) => {
       background: linear-gradient(180deg, #2dd4bf 0%, var(--salt) 100%);
       box-shadow: 0 0 25px var(--salt-glow);
     }
-    /* Scale lines */
     .scale-mark {
       position: absolute;
       right: 4px;
@@ -350,7 +382,6 @@ app.get('/', (req, res) => {
     .stat-lbl { color: var(--text-muted); }
     .stat-num { font-family: 'JetBrains Mono', monospace; font-weight: 600; }
 
-    /* Individual Tank Timestamp Footer */
     .tank-update-bar {
       display: flex;
       align-items: center;
@@ -437,6 +468,7 @@ app.get('/', (req, res) => {
           <span id="indoor-status">Connecting...</span>
         </div>
         <div class="diag-sub" id="indoor-sub">LAN / Wi-Fi Active</div>
+        <div class="diag-wifi" id="indoor-wifi">Wi-Fi: -- dBm (-- )</div>
       </div>
 
       <!-- Node 2: Terrace ESP32 -->
@@ -564,11 +596,28 @@ app.get('/', (req, res) => {
   </div>
 
   <script>
+    function getWifiQualityClient(rssi) {
+      if (typeof rssi !== 'number' || Number.isNaN(rssi) || rssi === 0) {
+        return 'N/A';
+      }
+      if (rssi >= -50) return 'Excellent';
+      if (rssi >= -65) return 'Good';
+      if (rssi >= -75) return 'Fair / Usable';
+      if (rssi >= -85) return 'Weak / Poor';
+      return 'Very Weak / Unstable';
+    }
+
+    function getWifiColor(rssi) {
+      if (typeof rssi !== 'number' || Number.isNaN(rssi) || rssi === 0) return '#64748b';
+      if (rssi >= -65) return '#10b981';
+      if (rssi >= -75) return '#f59e0b';
+      return '#ef4444';
+    }
+
     // 1. Live Real-Time Clock on Top Center
     function updateLiveClock() {
       const now = new Date();
 
-      // Format Time: HH:MM:SS AM/PM
       let hours = now.getHours();
       const minutes = String(now.getMinutes()).padStart(2, '0');
       const seconds = String(now.getSeconds()).padStart(2, '0');
@@ -576,7 +625,6 @@ app.get('/', (req, res) => {
       hours = hours % 12 || 12;
       const formattedTime = hours + ':' + minutes + ':' + seconds + ' ' + ampm;
 
-      // Format Date: Day, DD Mon YYYY
       const options = { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' };
       const formattedDate = now.toLocaleDateString('en-IN', options);
 
@@ -586,7 +634,6 @@ app.get('/', (req, res) => {
     setInterval(updateLiveClock, 1000);
     updateLiveClock();
 
-    // Helper: Format ISO timestamp to readable date/time + relative seconds
     function formatTankTimestamp(isoString) {
       if (!isoString) return 'Awaiting telemetry...';
       const date = new Date(isoString);
@@ -613,6 +660,8 @@ app.get('/', (req, res) => {
         // Downstairs Indoor ESP32
         const inLed = document.getElementById('indoor-led');
         const inTxt = document.getElementById('indoor-status');
+        const inWifi = document.getElementById('indoor-wifi');
+
         if (d.indoorOnline) {
           inLed.className = 'led active';
           inTxt.innerText = 'ONLINE';
@@ -621,6 +670,15 @@ app.get('/', (req, res) => {
           inLed.className = 'led';
           inTxt.innerText = 'OFFLINE';
           inTxt.style.color = 'var(--offline)';
+        }
+
+        if (typeof d.wifiRssi === 'number' && !Number.isNaN(d.wifiRssi) && d.wifiRssi !== 0) {
+          const qLabel = d.wifiQuality || getWifiQualityClient(d.wifiRssi);
+          inWifi.innerText = 'Wi-Fi: ' + d.wifiRssi + ' dBm (' + qLabel + ')';
+          inWifi.style.color = getWifiColor(d.wifiRssi);
+        } else {
+          inWifi.innerText = 'Wi-Fi: -- dBm (Awaiting RSSI)';
+          inWifi.style.color = '#64748b';
         }
 
         // Rooftop Transmitter ESP32
