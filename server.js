@@ -19,14 +19,12 @@ function getWifiQualityFromRssi(rssi) {
   return 'Very Weak / Unstable';
 }
 
-// Comprehensive Diagnostic & Telemetry State
+// Single-ESP32 Rooftop Telemetry State
 let telemetry = {
-  indoorOnline: false,
-  indoorLastSeen: null,
+  nodeOnline: false,
+  lastSeen: null,
   wifiRssi: null,
   wifiQuality: 'N/A',
-  tankOnline: false,
-  tankLastSeen: null,
   freshPercent: 0.0,
   freshCm: 0.0,
   freshSensorOk: false,
@@ -40,7 +38,7 @@ let telemetry = {
   bootCount: 0
 };
 
-// Indoor ESP32 Heartbeat / Telemetry Endpoint
+// Direct Telemetry Endpoint from Rooftop ESP32
 app.post('/api/telemetry', (req, res) => {
   const authHeader = req.headers['x-api-key'];
   if (authHeader !== API_SECRET) {
@@ -56,8 +54,8 @@ app.post('/api/telemetry', (req, res) => {
   } = req.body;
 
   const now = new Date();
-  telemetry.indoorOnline = true;
-  telemetry.indoorLastSeen = now.toISOString();
+  telemetry.nodeOnline = true;
+  telemetry.lastSeen = now.toISOString();
 
   const rawRssi = (wifiRssi !== undefined && wifiRssi !== null)
     ? Number(wifiRssi)
@@ -72,11 +70,7 @@ app.post('/api/telemetry', (req, res) => {
       : getWifiQualityFromRssi(telemetry.wifiRssi);
   }
 
-  // If payload contains actual tank telemetry
   if (!isHeartbeat) {
-    telemetry.tankOnline = true;
-    telemetry.tankLastSeen = now.toISOString();
-
     const fCm = Number(freshCm) || 0.0;
     const sCm = Number(saltCm) || 0.0;
 
@@ -97,7 +91,6 @@ app.post('/api/telemetry', (req, res) => {
     telemetry.batteryVoltage = Number(batteryVoltage) || 0.0;
     telemetry.bootCount = Number(bootCount) || 0;
 
-    // Approximate Li-ion 1S capacity (3.2V empty to 4.2V full)
     const bPct = Math.round(((telemetry.batteryVoltage - 3.20) / (4.20 - 3.20)) * 100);
     telemetry.batteryPercent = Math.max(0, Math.min(100, bPct));
   }
@@ -108,17 +101,10 @@ app.post('/api/telemetry', (req, res) => {
 // JSON polling endpoint
 app.get('/api/data', (req, res) => {
   const now = new Date();
-
-  // Dynamic online/offline evaluation
-  if (telemetry.indoorLastSeen) {
-    const indoorDiffSec = (now - new Date(telemetry.indoorLastSeen)) / 1000;
-    telemetry.indoorOnline = indoorDiffSec < 90;
+  if (telemetry.lastSeen) {
+    const diffSec = (now - new Date(telemetry.lastSeen)) / 1000;
+    telemetry.nodeOnline = diffSec < 180;
   }
-  if (telemetry.tankLastSeen) {
-    const tankDiffSec = (now - new Date(telemetry.tankLastSeen)) / 1000;
-    telemetry.tankOnline = tankDiffSec < 180;
-  }
-
   res.json(telemetry);
 });
 
@@ -176,7 +162,6 @@ app.get('/', (req, res) => {
     .brand h1 { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.5px; }
     .brand p { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
 
-    /* Centered Live Clock */
     .center-clock {
       text-align: center;
       background: rgba(255, 255, 255, 0.03);
@@ -217,7 +202,6 @@ app.get('/', (req, res) => {
       font-family: 'JetBrains Mono', monospace;
     }
 
-    /* Diagnostics Grid */
     .section-title {
       font-size: 0.78rem;
       font-weight: 700;
@@ -228,7 +212,7 @@ app.get('/', (req, res) => {
     }
     .diag-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px;
       margin-bottom: 28px;
     }
@@ -263,24 +247,39 @@ app.get('/', (req, res) => {
       background: var(--offline);
       box-shadow: 0 0 10px var(--offline);
       transition: all 0.3s ease;
+      flex-shrink: 0;
     }
     .led.active {
       background: var(--online);
       box-shadow: 0 0 10px var(--online);
+    }
+    .led.fair {
+      background: var(--warning);
+      box-shadow: 0 0 10px var(--warning);
+    }
+    .led.weak {
+      background: var(--offline);
+      box-shadow: 0 0 10px var(--offline);
+    }
+    .led.idle {
+      background: #64748b;
+      box-shadow: none;
     }
     .diag-sub {
       font-family: 'JetBrains Mono', monospace;
       font-size: 0.72rem;
       color: var(--text-muted);
     }
-    .diag-wifi {
+    .wifi-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 0.72rem;
-      color: #94a3b8;
+      font-size: 0.74rem;
       font-weight: 600;
+      color: #94a3b8;
     }
 
-    /* Tank Display Grid */
     .tanks-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
@@ -314,7 +313,6 @@ app.get('/', (req, res) => {
       text-transform: uppercase;
     }
 
-    /* Graphical Tank Reservoir */
     .tank-assembly {
       display: flex;
       align-items: center;
@@ -437,10 +435,9 @@ app.get('/', (req, res) => {
     <header>
       <div class="brand">
         <h1>Dual-Tank Monitor</h1>
-        <p>Overhead HydroTelemetry Dashboard</p>
+        <p>Direct Wi-Fi Rooftop Telemetry</p>
       </div>
 
-      <!-- Live Date and Time on Top in Middle -->
       <div class="center-clock">
         <div class="clock-time" id="live-time">--:--:-- --</div>
         <div class="clock-date" id="live-date">FETCHING DATE...</div>
@@ -454,41 +451,30 @@ app.get('/', (req, res) => {
       </div>
     </header>
 
-    <!-- System Diagnostic Status Bar -->
-    <div class="section-title">Hardware Link & Sensor Integrity</div>
+    <div class="section-title">Rooftop Node & Sensor Integrity</div>
     <div class="diag-grid">
-      <!-- Node 1: Downstairs ESP32 -->
+      <!-- Single Rooftop ESP32 Node -->
       <div class="diag-card">
         <div class="diag-header">
-          <span>INDOOR BRIDGE</span>
-          <span>ESP32 #1</span>
+          <span>ROOFTOP ESP32</span>
+          <span>DIRECT WI-FI</span>
         </div>
         <div class="diag-status">
-          <span class="led" id="indoor-led"></span>
-          <span id="indoor-status">Connecting...</span>
+          <span class="led" id="node-led"></span>
+          <span id="node-status">Searching...</span>
         </div>
-        <div class="diag-sub" id="indoor-sub">LAN / Wi-Fi Active</div>
-        <div class="diag-wifi" id="indoor-wifi">Wi-Fi: -- dBm (-- )</div>
-      </div>
-
-      <!-- Node 2: Terrace ESP32 -->
-      <div class="diag-card">
-        <div class="diag-header">
-          <span>ROOFTOP NODE</span>
-          <span>ESP32 #2</span>
+        <div class="diag-sub" id="node-sub">Boot Cycles: --</div>
+        <div class="wifi-row">
+          <span class="led idle" id="wifi-led"></span>
+          <span id="wifi-text">Wi-Fi: -- dBm (-- )</span>
         </div>
-        <div class="diag-status">
-          <span class="led" id="tank-led"></span>
-          <span id="tank-status">Searching...</span>
-        </div>
-        <div class="diag-sub" id="tank-sub">Boot Cycles: --</div>
       </div>
 
       <!-- Sensor 1: Fresh Water -->
       <div class="diag-card">
         <div class="diag-header">
           <span>FRESH SENSOR</span>
-          <span>JSN-SR04T</span>
+          <span>D23 / D22</span>
         </div>
         <div class="diag-status">
           <span class="led" id="fresh-sensor-led"></span>
@@ -501,7 +487,7 @@ app.get('/', (req, res) => {
       <div class="diag-card">
         <div class="diag-header">
           <span>SALT SENSOR</span>
-          <span>JSN-SR04T</span>
+          <span>D21 / D19</span>
         </div>
         <div class="diag-status">
           <span class="led" id="salt-sensor-led"></span>
@@ -511,7 +497,6 @@ app.get('/', (req, res) => {
       </div>
     </div>
 
-    <!-- Live Water Gauges -->
     <div class="section-title">Capacity & Depth Levels</div>
     <div class="tanks-grid">
       <!-- Fresh Tank -->
@@ -544,7 +529,6 @@ app.get('/', (req, res) => {
           </div>
         </div>
 
-        <!-- Individual Timestamp Bar for Fresh Tank -->
         <div class="tank-update-bar">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           <span>Updated: <span class="update-time-highlight" id="fresh-timestamp">Awaiting telemetry...</span></span>
@@ -581,7 +565,6 @@ app.get('/', (req, res) => {
           </div>
         </div>
 
-        <!-- Individual Timestamp Bar for Salt Tank -->
         <div class="tank-update-bar">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
           <span>Updated: <span class="update-time-highlight" id="salt-timestamp">Awaiting telemetry...</span></span>
@@ -607,17 +590,31 @@ app.get('/', (req, res) => {
       return 'Very Weak / Unstable';
     }
 
-    function getWifiColor(rssi) {
-      if (typeof rssi !== 'number' || Number.isNaN(rssi) || rssi === 0) return '#64748b';
-      if (rssi >= -65) return '#10b981';
-      if (rssi >= -75) return '#f59e0b';
-      return '#ef4444';
+    function applyWifiIndicator(ledEl, textEl, rssi, qualityLabel) {
+      if (typeof rssi !== 'number' || Number.isNaN(rssi) || rssi === 0) {
+        ledEl.className = 'led idle';
+        textEl.innerText = 'Wi-Fi: -- dBm (N/A)';
+        textEl.style.color = '#64748b';
+        return;
+      }
+
+      const label = qualityLabel || getWifiQualityClient(rssi);
+      textEl.innerText = 'Wi-Fi: ' + rssi + ' dBm (' + label + ')';
+
+      if (rssi >= -65) {
+        ledEl.className = 'led active';
+        textEl.style.color = '#10b981';
+      } else if (rssi >= -75) {
+        ledEl.className = 'led fair';
+        textEl.style.color = '#f59e0b';
+      } else {
+        ledEl.className = 'led weak';
+        textEl.style.color = '#ef4444';
+      }
     }
 
-    // 1. Live Real-Time Clock on Top Center
     function updateLiveClock() {
       const now = new Date();
-
       let hours = now.getHours();
       const minutes = String(now.getMinutes()).padStart(2, '0');
       const seconds = String(now.getSeconds()).padStart(2, '0');
@@ -651,53 +648,33 @@ app.get('/', (req, res) => {
       return dStr + ' ' + tStr + ' (' + relative + ')';
     }
 
-    // 2. Fetch Telemetry and Refresh UI
     async function updateDashboard() {
       try {
         const res = await fetch('/api/data');
         const d = await res.json();
 
-        // Downstairs Indoor ESP32
-        const inLed = document.getElementById('indoor-led');
-        const inTxt = document.getElementById('indoor-status');
-        const inWifi = document.getElementById('indoor-wifi');
+        // Single Rooftop ESP32 Node
+        const nodeLed = document.getElementById('node-led');
+        const nodeTxt = document.getElementById('node-status');
+        const nodeSub = document.getElementById('node-sub');
+        const wifiLed = document.getElementById('wifi-led');
+        const wifiTxt = document.getElementById('wifi-text');
 
-        if (d.indoorOnline) {
-          inLed.className = 'led active';
-          inTxt.innerText = 'ONLINE';
-          inTxt.style.color = 'var(--online)';
+        if (d.nodeOnline) {
+          nodeLed.className = 'led active';
+          nodeTxt.innerText = 'ONLINE';
+          nodeTxt.style.color = 'var(--online)';
+          nodeSub.innerText = 'Boot #' + d.bootCount + ' | Direct Wi-Fi';
+          applyWifiIndicator(wifiLed, wifiTxt, d.wifiRssi, d.wifiQuality);
         } else {
-          inLed.className = 'led';
-          inTxt.innerText = 'OFFLINE';
-          inTxt.style.color = 'var(--offline)';
+          nodeLed.className = 'led';
+          nodeTxt.innerText = 'OFFLINE';
+          nodeTxt.style.color = 'var(--offline)';
+          nodeSub.innerText = 'Check Rooftop Power / Wi-Fi';
+          applyWifiIndicator(wifiLed, wifiTxt, null, 'Disconnected');
         }
 
-        if (typeof d.wifiRssi === 'number' && !Number.isNaN(d.wifiRssi) && d.wifiRssi !== 0) {
-          const qLabel = d.wifiQuality || getWifiQualityClient(d.wifiRssi);
-          inWifi.innerText = 'Wi-Fi: ' + d.wifiRssi + ' dBm (' + qLabel + ')';
-          inWifi.style.color = getWifiColor(d.wifiRssi);
-        } else {
-          inWifi.innerText = 'Wi-Fi: -- dBm (Awaiting RSSI)';
-          inWifi.style.color = '#64748b';
-        }
-
-        // Rooftop Transmitter ESP32
-        const tankLed = document.getElementById('tank-led');
-        const tankTxt = document.getElementById('tank-status');
-        const tankSub = document.getElementById('tank-sub');
-        if (d.tankOnline) {
-          tankLed.className = 'led active';
-          tankTxt.innerText = 'ACTIVE';
-          tankTxt.style.color = 'var(--online)';
-          tankSub.innerText = 'Boot #' + d.bootCount + ' | 60s Sleep';
-        } else {
-          tankLed.className = 'led';
-          tankTxt.innerText = 'OFFLINE';
-          tankTxt.style.color = 'var(--offline)';
-          tankSub.innerText = 'Check Rooftop Power';
-        }
-
-        // Fresh Water Sensor JSN-SR04T #1
+        // Fresh Water Sensor
         const fSLed = document.getElementById('fresh-sensor-led');
         const fSTxt = document.getElementById('fresh-sensor-status');
         const fSSub = document.getElementById('fresh-sensor-sub');
@@ -713,7 +690,7 @@ app.get('/', (req, res) => {
           fSSub.innerText = 'Check Probe Wiring';
         }
 
-        // Salt Water Sensor JSN-SR04T #2
+        // Salt Water Sensor
         const sSLed = document.getElementById('salt-sensor-led');
         const sSTxt = document.getElementById('salt-sensor-status');
         const sSSub = document.getElementById('salt-sensor-sub');
@@ -729,7 +706,7 @@ app.get('/', (req, res) => {
           sSSub.innerText = 'Check Probe Wiring';
         }
 
-        // Fresh Tank Visual Fill & Individual Timestamp
+        // Fresh Tank
         document.getElementById('fresh-pct').innerText = d.freshPercent.toFixed(1) + '%';
         document.getElementById('fresh-fill').style.height = d.freshPercent + '%';
         document.getElementById('fresh-cm-txt').innerText = d.freshCm.toFixed(1) + ' cm';
@@ -740,7 +717,7 @@ app.get('/', (req, res) => {
         else if (d.freshPercent < 25) { fPill.innerText = 'CRITICAL LOW'; fPill.style.color = '#f87171'; }
         else { fPill.innerText = 'NORMAL'; fPill.style.color = '#38bdf8'; }
 
-        // Salt Tank Visual Fill & Individual Timestamp
+        // Salt Tank
         document.getElementById('salt-pct').innerText = d.saltPercent.toFixed(1) + '%';
         document.getElementById('salt-fill').style.height = d.saltPercent + '%';
         document.getElementById('salt-cm-txt').innerText = d.saltCm.toFixed(1) + ' cm';
@@ -751,25 +728,25 @@ app.get('/', (req, res) => {
         else if (d.saltPercent < 25) { sPill.innerText = 'CRITICAL LOW'; sPill.style.color = '#f87171'; }
         else { sPill.innerText = 'NORMAL'; sPill.style.color = '#2dd4bf'; }
 
-        // System Footer
+        // Footer & Master Status
         document.getElementById('batt-volts').innerText = d.batteryVoltage.toFixed(2) + ' V';
         document.getElementById('batt-pct').innerText = d.batteryPercent + '% capacity';
 
         const masterLed = document.getElementById('master-led');
         const syncTimer = document.getElementById('sync-timer');
-        if (d.indoorOnline && d.tankOnline) {
+        if (d.nodeOnline) {
           masterLed.className = 'led active';
-          syncTimer.innerText = 'SYSTEM SYNCHRONIZED';
+          syncTimer.innerText = 'ROOFTOP ONLINE';
           syncTimer.style.color = 'var(--online)';
         } else {
           masterLed.className = 'led';
-          syncTimer.innerText = 'LINK INTERRUPTED';
+          syncTimer.innerText = 'NODE OFFLINE';
           syncTimer.style.color = 'var(--warning)';
         }
 
-        if (d.indoorLastSeen) {
-          const diff = Math.floor((new Date() - new Date(d.indoorLastSeen)) / 1000);
-          document.getElementById('last-ping').innerText = 'Last bridge sync: ' + diff + 's ago';
+        if (d.lastSeen) {
+          const diff = Math.floor((new Date() - new Date(d.lastSeen)) / 1000);
+          document.getElementById('last-ping').innerText = 'Last rooftop sync: ' + diff + 's ago';
         }
       } catch (err) {
         document.getElementById('sync-timer').innerText = 'SERVER OFFLINE';
